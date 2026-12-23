@@ -76,6 +76,10 @@ const schemas = {
     title: z.string().trim().min(3, 'Pull request title must be at least 3 characters').max(256),
     body: z.string().max(20_000).optional(),
   }),
+  mergePullRequest: z.object({
+    projectId: uuidSchema,
+    number: z.number().int().positive('Missing pull request number'),
+  }),
   saveDraft: z.object({
     projectId: uuidSchema,
     path: safePathSchema,
@@ -215,7 +219,7 @@ const handlers: Record<string, Handler> = {
         pulls: pulls.map((p) => ({
           number: p.number,
           title: p.title ?? `Pull request #${p.number}`,
-          state: p.state ?? 'open',
+          state: p.merged_at ? 'merged' : (p.state ?? 'open'),
           url: p.html_url,
           author: p.user?.login ?? 'unknown',
           head: p.head?.ref ?? '',
@@ -279,6 +283,20 @@ const handlers: Record<string, Handler> = {
     const res = await gh.createPullRequest(repoFullName, head, base, title, prBody)
     invalidateCachePrefix(`gh:${userId}:pulls:${projectId}`)
     return res
+  },
+
+  'merge-pull-request': async ({ userId, body }) => {
+    const { projectId, number } = parseBody(schemas.mergePullRequest, body)
+    const { gh, repoFullName } = await requireRepo(userId, projectId)
+    const res = await gh.mergePullRequest(repoFullName, number)
+    invalidateCachePrefix(`gh:${userId}:pulls:${projectId}`)
+    invalidateCachePrefix(`gh:${userId}:commits:${projectId}`)
+    return { merged: res.merged, sha: res.sha }
+  },
+
+  'rate-limit': async ({ userId }) => {
+    const gh = await withClient(userId)
+    return gh.rateLimit()
   },
 
   'refresh-project': async ({ userId, body }) => {

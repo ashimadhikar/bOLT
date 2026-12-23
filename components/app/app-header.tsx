@@ -8,7 +8,6 @@ import { toast } from 'sonner'
 import { OrbitLogo } from '@/components/orbit-logo'
 import { Drawer, Menu } from '@/components/ui-kit'
 import { GithubStatus, SidebarNav } from '@/components/app/app-sidebar'
-import { localAdapter } from '@/lib/data-adapter'
 import { useStore } from '@/lib/store'
 import { relativeTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -38,27 +37,16 @@ export function AppHeader() {
   const { query, setQuery, projects, syncAll, syncing, lastSyncedAt, profile, setProfile, signOut, authStatus } = useStore()
   const [drawer, setDrawer] = useState(false)
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
-  const [creditAlerts, setCreditAlerts] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
-    void localAdapter.getActiveProjectId().then(setActiveProjectId)
-    const checkCredits = () => {
-      void localAdapter.checkDueCreditRefreshes().then((refreshed) => {
-        if (refreshed.length > 0) {
-          setCreditAlerts((c) => c + refreshed.length)
-          for (const acc of refreshed) {
-            toast.success(`${acc.label} (${acc.identifier}) credits refreshed!`)
-          }
-        }
-      })
-    }
-    checkCredits()
-    const timer = setInterval(checkCredits, 15_000)
-    return () => clearInterval(timer)
-  }, [])
-
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null
+
+  // Keep "working on" in step with what the user has open; falls back to the first project.
+  useEffect(() => {
+    if (authStatus !== 'signedIn') return
+    if (activeProjectId && projects.some((p) => p.id === activeProjectId)) return
+    setActiveProjectId(projects[0]?.id ?? null)
+  }, [authStatus, projects, activeProjectId])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -140,18 +128,12 @@ export function AppHeader() {
         )}
         <button
           type="button"
-          aria-label="Credit refresh notifications"
-          title="Check credit refreshes"
-          onClick={() => {
-            setCreditAlerts(0)
-            router.push('/overview')
-          }}
+          aria-label="Notifications"
+          title="Notifications"
+          onClick={() => router.push('/overview')}
           className="icon-btn relative size-9 rounded-xl border border-white/7 bg-white/3"
         >
           <Bell className="size-4" />
-          {creditAlerts > 0 && (
-            <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-emerald-400 ring-2 ring-[#0b0d14]" />
-          )}
         </button>
         <button
           type="button"

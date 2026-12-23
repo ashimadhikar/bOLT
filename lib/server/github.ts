@@ -41,12 +41,19 @@ interface PullApi {
   number: number
   title?: string
   state?: string
+  merged_at?: string | null
   html_url: string
   created_at?: string
   updated_at?: string
   user?: { login: string } | null
   head?: { ref: string }
   base?: { ref: string }
+}
+
+interface RateLimitApi {
+  resources: {
+    core: { limit: number; remaining: number; reset: number }
+  }
 }
 
 export class GithubClient {
@@ -117,6 +124,17 @@ export class GithubClient {
     return this.request('/user')
   }
 
+  async rateLimit(): Promise<{ limit: number; remaining: number; resetAt: string | null }> {
+    const r = await this.request<RateLimitApi>('/rate_limit')
+    const core = r.resources?.core
+    if (!core) throw new HttpError(502, 'Could not read the GitHub rate limit')
+    return {
+      limit: core.limit,
+      remaining: core.remaining,
+      resetAt: core.reset ? new Date(core.reset * 1000).toISOString() : null,
+    }
+  }
+
   repos(): Promise<RepoApi[]> {
     return this.requestPaginated('/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator', 10)
   }
@@ -185,6 +203,13 @@ export class GithubClient {
     return this.request(`/repos/${fullName}/pulls`, {
       method: 'POST',
       body: JSON.stringify({ title, head, base, body: body ?? '', draft: true }),
+    })
+  }
+
+  async mergePullRequest(fullName: string, number: number, commitMessage?: string): Promise<{ merged: boolean; sha: string }> {
+    return this.request(`/repos/${fullName}/pulls/${number}/merge`, {
+      method: 'PUT',
+      body: JSON.stringify({ commit_message: commitMessage ?? `Merge PR #${number} via ORBIT` }),
     })
   }
 }

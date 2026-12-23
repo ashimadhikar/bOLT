@@ -63,4 +63,24 @@ export const api = {
   history: () => call<{ entries: SyncEntry[] }>('history'),
   createShare: (input: { projectId: string; path: string; content: string; language?: string; expiresInHours?: number | null }) =>
     call<{ token: string }>('create-share', input),
+  mergePullRequest: (input: { projectId: string; number: number }) =>
+    call<{ merged: boolean; sha: string }>('merge-pull-request', input),
+  rateLimit: () => call<{ remaining: number; limit: number; resetAt: string | null }>('rate-limit'),
+  saveSnapshot: async (input: { projectId: string; label: string; files: Record<string, string> }) => {
+    if (supabase) {
+      const { data } = await supabase.auth.getSession()
+      const token = data.session?.access_token
+      if (token) {
+        const res = await fetch('/api/gh/snapshots', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(input),
+        })
+        const json = await res.json().catch(() => ({}))
+        if (!res.ok) throw new ApiError(String((json as { error?: string }).error ?? `Request failed (${res.status})`), res.status)
+        return json as { id: string; label: string; at: string; fileCount: number }
+      }
+    }
+    throw new ApiError('Not signed in', 401)
+  },
 }
